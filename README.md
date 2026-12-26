@@ -2,7 +2,9 @@
 
 A 3D walkthrough of the pavilion design for the eight states of the North East, for Vibrant Gujarat 2027, Hall 5, plot P-2. It runs in the browser on a laptop or a phone, with nothing to install.
 
-![The pavilion from the main entrance](preview.jpg)
+**[Open the walkthrough](https://dhruvrajjadeja.github.io/ashtalakshmi-pavilion/)**
+
+[![The pavilion from the main entrance](preview.jpg)](https://dhruvrajjadeja.github.io/ashtalakshmi-pavilion/)
 
 ## How to use it
 
