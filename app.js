@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {OrbitControls} from './lib/OrbitControls.js';
 import {CARDS, PICS, IDEA, PARTS} from './text.js';
+import {People} from './people.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 const EYE = 1.62, V = (...a) => new T.Vector3(...a), clamp = T.MathUtils.clamp, smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
@@ -42,7 +43,7 @@ function stack(img) { const s = opt.light ? 256 : 512, n = 23, c = document.crea
   for (let i = 0; i < n; i++) { g.drawImage(img, (i % 4) * 512, (i >> 2) * 512, 512, 512, 0, 0, s, s); d.set(g.getImageData(0, 0, s, s).data, i * s * s * 4); }
   const t = new T.DataArrayTexture(d, s, s, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
 
-const panels = [], screens = []; let info;
+const panels = [], screens = []; let info, npc = null;
 function unpack(buf, tex) {
   const n0 = new DataView(buf).getUint32(0, true); info = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n0))); let o = 4 + n0;
   const mats = {stack: {}, people: peopleMat(tex.people), hair: peopleMat(tex.hair, true), plain: plainMat(false), hall: plainMat(true), glow: glowMat(false), hallglow: glowMat(true)};
@@ -131,7 +132,7 @@ addEventListener('keyup', e => keys.delete(MAP[e.code])); addEventListener('blur
 function settle(p) {
   const r = .26;
   for (let pass = 0; pass < 3; pass++) {
-    for (const [n, x, z, q] of info.layout.round) { if (n === 'People' && !on.People) continue; const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 1e-6; if (d < q + r) { p.x = x + dx / d * (q + r); p.z = z + dz / d * (q + r); } }
+    for (const [, x, z, q] of npc ? [...info.layout.round, ...npc.solids(on.People).map(c => ['', ...c])] : info.layout.round) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 1e-6; if (d < q + r) { p.x = x + dx / d * (q + r); p.z = z + dz / d * (q + r); } }
     for (const [, ...g] of info.layout.poly) {
       let best = 1e9, bx, bz, inside = false;
       for (let i = 0, j = g.length - 1; i < g.length; j = i++) { const [x1, z1] = g[j], [x2, z2] = g[i], ex = x2 - x1, ez = z2 - z1, t = clamp(((p.x - x1) * ex + (p.z - z1) * ez) / (ex * ex + ez * ez || 1), 0, 1), cx = x1 + ex * t, cz = z1 + ez * t, d = Math.hypot(p.x - cx, p.z - cz); if (d < best) { best = d; bx = cx; bz = cz; } if (z1 > p.z !== z2 > p.z && p.x < ex * (p.z - z1) / ez + x1) inside = !inside; }
@@ -224,7 +225,7 @@ function films(now) { const near = Math.hypot(cam.position.x, cam.position.z) < 
   let live = false; for (const s of screens) { const all = s.list.filter(Boolean).length, u = s.m.material.uniforms; if (all < 2) continue; const c = (now / 6000 + s.n * .23), i = Math.floor(c) % all, f = smooth((c % 1 - .86) / .14); if (s.k !== i || f !== u.uF.value) { live = true; s.k = i; u.uA.value = s.list[i]; u.uB.value = s.list[(i + 1) % all]; u.uF.value = f; } } return live && !calm; }
 
 // ---------- frame loop: draws only when something changed, at most 60 times a second, and softens itself while moving on slow machines ----------
-let w0 = 0, h0 = 0, q = 1, still = 0, ema = 14, sharp = false, prev = 0, checked = 0; const seen = new T.Matrix4();
+let npcT = 0, w0 = 0, h0 = 0, q = 1, still = 0, ema = 14, sharp = false, prev = 0, checked = 0; const seen = new T.Matrix4();
 const cap = max => Math.min(devicePixelRatio, max, Math.sqrt((opt.lite ? 1.0e6 : opt.light ? 1.5e6 : 2.6e6) / (w0 * h0)) * (max > 1.5 ? 1.35 : 1));
 function setRes(r) { r = Math.max(.5, r); if (Math.abs(gl.getPixelRatio() - r) > .02) gl.setPixelRatio(r); }
 function size() { w0 = innerWidth; h0 = innerHeight; const a = w0 / h0, tall = a < 1; gl.setSize(w0, h0, false); cam.aspect = a; cam.fov = tall ? 77 : 56; cam.updateProjectionMatrix(); const phone = w0 <= 860, top = phone ? 112 : 62, low = phone ? 215 : 118, left = phone || w0 < 1100 ? 0 : 150, s = Math.max((phone ? 13.4 : 13.2) * h0 / Math.max(160, h0 - top - low), (phone ? 13 : 15.5) * w0 / Math.max(200, w0 - left) / a); Object.assign(planCam, {left: -s * a, right: s * a, top: s, bottom: -s}); planCam.updateProjectionMatrix(); shift = [-(left / 2) / w0 * 2 * s * a, (low - top) / 2 / h0 * 2 * s]; sharp = false; dirty = true; }
@@ -234,8 +235,9 @@ function frame(now) {
   if (mode === 'walk' || mode === 'look') step(dt); else if (mode === 'tour') { if (tour.on) { tour.s = Math.min(tour.end, tour.s + dt); $('t-pos').value = tour.s / tour.end; tourAt(Math.min(tour.s, tour.end - .01)); if (tour.s >= tour.end) play(false); } } else if (mode === 'orbit') orbit.update(); else planCtl.update();
   const C = mode === 'plan' ? planCam : cam; C.updateMatrixWorld(); if (now - checked > 260) { checked = now; locate(); sharpen(); }
   const high = mode === 'plan' || cam.position.y > 4.4; if (films(now)) dirty = true; const key = C.matrixWorld.equals(seen) ? 0 : 1; if (key) seen.copy(C.matrixWorld);
+  if (npc && on.People && mode !== 'plan' && (key || dirty || now - npcT > 31)) { const live = npc.update(calm ? 0 : (now - npcT) / 1000, C, mode === 'orbit' ? null : cam.position); npcT = now; if (live && !calm) dirty = true; }      // people move at 30 pictures a second when you stand still
   if (key || dirty) { layer.Paper.visible = !!on.Paper && !high; layer.Hall.visible = !!on.Hall && !high; if (mode !== 'plan') U.uCut.value = high ? 4.45 : 99; gl.setClearColor(high ? '#d9d4cb' : '#3b3a38'); const near = mode === 'orbit' ? clamp(cam.position.length() * .04, .08, 1) : .08; if (Math.abs(near - cam.near) > .02) { cam.near = near; cam.updateProjectionMatrix(); }
-    if (key) { still = now; sharp = false; if (gap < 200) { ema += (gap - ema) * .08; if (ema > 24 && q > .55) { q *= .88; ema = 18; } else if (ema < 17.6 && q < 1) q = Math.min(1, q * 1.004); } setRes(cap(1.5) * q); }
+    if (key) { still = now; sharp = false; if (gap < 200) { ema += (gap - ema) * .08; if (ema > 24 && q > .55) { q *= .88; ema = 18; } else if (ema < 17.6 && q < 1) q = Math.min(1, q * 1.004); } setRes(cap(1.5) * q); } else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2) * Math.max(.7, q)); }
     gl.render(scene, C); dirty = false; if (mode === 'plan') marks(); }
   else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2)); gl.render(scene, C); }      // crisp picture as soon as you stand still
 }
@@ -249,8 +251,9 @@ try {
   const got = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await image(`./${f}.webp`).catch(() => image(`./${f}.webp?again`)).catch(e => { if (['light', 'layers', 'panels'].includes(k)) throw e; const c = document.createElement('canvas'); c.width = c.height = 4; return c; })]))); const rep = {floor: 1, ply: 1, step: 1};
   for (const k in got) if (!['layers', 'light', 'env'].includes(k)) tex[k] = texture(got[k], {repeat: !!rep[k]}); tex.map = PARTS.panels; U.uArr.value = stack(got.layers); U.uLM.value = texture(got.light, {data: true, mips: false}); U.uEnv.value = texture(got.env, {data: true, repeat: true});
   const buf = await new Response(new Blob(await parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); unpack(buf, tex); tick();
+  try { const raw = Uint8Array.from(atob((await import('./npc.js')).default), c => c.charCodeAt(0)); npc = new People(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), {make, U, tex}); npc.poly = info.layout.poly; layer.People.add(npc.group); } catch (e) { console.warn('people', e); }
   for (const s of screens) { s.n = +s.n; s.list[0] = texture(await image(`./s/${s.n}a.webp`)); s.m.material.uniforms.uA.value = s.m.material.uniforms.uB.value = s.list[0]; }
   await document.fonts?.load('600 20px Hind').catch(() => {}); places(); planTour(); size(); place(...START); setMode('intro'); for (const n in on) layer[n].visible = true; for (const o of [U.uLM, U.uArr, U.uEnv]) gl.initTexture(o.value); setRes(cap(1.5)); cam.rotation.set(pitch, yaw, 0, 'YXZ'); gl.render(scene, cam); tick();
   gl.setAnimationLoop(frame); $('load').hidden = true; document.querySelector('#intro .go').hidden = false; document.body.dataset.ready = '1';
-  if (new URLSearchParams(location.search).has('test')) window.PAV = {cam, gl, scene, layer, info, POI, tour, tourAt, place, settle, setMode, panels, U, opt, on, get mode() { return mode; }, get free() { return free; }, get here() { return here; }, set dirty(v) { dirty = v; }, get q() { return q; }, start};
+  if (new URLSearchParams(location.search).has('test')) window.PAV = {npc, cam, gl, scene, layer, info, POI, tour, tourAt, place, settle, setMode, panels, U, opt, on, get mode() { return mode; }, get free() { return free; }, get here() { return here; }, set dirty(v) { dirty = v; }, get q() { return q; }, start};
 } catch (e) { $('load').textContent = 'The 3D view did not open. Reload the page, or try Chrome, Edge or Safari 16.4 and newer.'; console.error(e); }
