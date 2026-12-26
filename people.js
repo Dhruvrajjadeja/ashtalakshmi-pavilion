@@ -1,4 +1,4 @@
-// Seven people who move: a weaver, a hand spinner, a host who greets you, and four visitors who stroll and stop.
+// Six people who move: a weaver, a host who greets you, and four visitors who stroll and stop.
 // Movements are recorded ones from the Microsoft Rocketbox library (MIT). The graphics card only bends the figures; light comes from baked samples.
 import * as T from 'three';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -32,12 +32,12 @@ export class People {
     this.setup(); this.mat = new T.Matrix4(); this.v = new T.Vector3(); this.frustum = new T.Frustum(); this.sphere = new T.Sphere(new T.Vector3(), 1.3);
   }
   setup() {
-    const [m1, f1, m2, f2, host, weaver, spinner] = this.list, L = this.h.len, set = (n, f, c) => { n.scale = f.h / (c ? 1.70 : n.e.h); n.x = f.x; n.y = f.y; n.z = f.z; n.yaw = f.r; };
+    const [m1, f1, m2, f2, host, weaver] = this.list, L = this.h.len, set = (n, f, c) => { n.scale = f.h / (c ? 1.70 : n.e.h); n.x = f.x; n.y = f.y; n.z = f.z; n.yaw = f.r; };
     [[m1, 1.73, 'm'], [f1, 1.60, 'f'], [m2, 1.75, 'm'], [f2, 1.62, 'f']].forEach(([n, h, s]) => Object.assign(n, {scale: h / n.e.h, sex: s, walker: true, pace: 0, side: 0, sideAim: 0, wait: 0, state: 'walk', off: 0}));
     Object.assign(m1, {s: L * .955, speed: .72, plan: 0}); Object.assign(f1, {pair: m1, speed: .72}); Object.assign(m2, {s: L * .30, speed: .86, plan: 0}); Object.assign(f2, {s: L * .60, speed: .80, plan: 0});
     for (const n of [m1, m2, f2]) this.nextSpot(n, true);
-    set(host, this.h.fixed.host); host.play = 'f_breathe'; host.greet = 0; const seat = (n, f, top) => { set(n, f, true); n.y += top - (n.e.tb[14][1] - .105) * n.scale; }; seat(weaver, this.h.fixed.weaver, .45); seat(spinner, this.h.fixed.spinner, .30);
-    for (const n of this.list) this.go(n, n === weaver ? 'weave' : n === spinner ? 'spin' : n === host ? 'f_breathe' : n.sex + '_walk', 0); this.host = host; this.sitting = new Map([[weaver, .452], [spinner, .56]]);
+    set(host, this.h.fixed.host); host.play = 'f_breathe'; host.greet = 0; const seat = (n, f, top) => { set(n, f, true); n.y += top - (n.e.tb[14][1] - .105) * n.scale; }; seat(weaver, this.h.fixed.weaver, .45);
+    for (const n of this.list) this.go(n, n === weaver ? 'weave' : n === host ? 'f_breathe' : n.sex + '_walk', 0); this.host = host; this.sitting = new Map([[weaver, .452]]);
   }
   go(n, k, fade = .35) { const c = this.clips[k]; if (n.cur === c) return; n.old = n.cur; n.oldTime = n.time; n.mix = fade && n.old ? 0 : 1; n.fade = fade || 1; n.cur = c; n.time = c.x || k.endsWith('walk') ? 0 : Math.random() * c.T; }
   spotFree(i, me) { return !this.list.some(o => o !== me && o.walker && o.spot === i && !o.pair); }

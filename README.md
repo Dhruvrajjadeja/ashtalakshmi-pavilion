@@ -10,7 +10,7 @@ A 3D walkthrough of the pavilion design for the eight states of the North East, 
 
 - **Walk in:** move the mouse to look, walk with W A S D or the arrow keys.
 - **E:** details about the place you are standing at.
-- **Esc:** the menu, with walk, orbit, plan, guided tour, stops, pictures and the design idea.
+- **Esc:** the menu. Three icons for walk, orbit and plan, and **More** for the tour, stops, layers, pictures and the idea.
 - **Phone:** drag to look, use the round pad to walk.
 
 It needs a current version of Chrome, Edge, Firefox or Safari (16.4 or newer).

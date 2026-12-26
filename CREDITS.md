@@ -2,7 +2,7 @@
 
 - **The people and their movements** are based on the [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox), dressed and reduced for this model. MIT License, Copyright (c) 2020 Microsoft.
 - **three.js**, in `lib/`. MIT License, Copyright 2010-2024 Three.js Authors.
-- **Fonts** Hind and Rozha One, loaded from Google Fonts. SIL Open Font License.
+- **Fonts** Cinzel, Libre Baskerville and Tiro Devanagari Hindi, loaded from Google Fonts. SIL Open Font License.
 - **Logos and photos** belong to their owners and are used here for this design proposal.
 
 ## MIT License
