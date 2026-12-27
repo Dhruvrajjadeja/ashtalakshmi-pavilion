@@ -35,7 +35,7 @@ const archMat = (map, spec, rough) => make(ARCH_V, `uniform sampler2D uMap,uLM; 
 const glowMat = hall => make(`attribute vec3 aC; varying vec3 vL; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vL=aC; gl_Position=projectionMatrix*viewMatrix*w; }`, `varying vec3 vL; uniform float uHall; void main(){ if(vP.y>uCut${hall ? '||vP.y>uHall' : ''}) discard; gl_FragColor=done(vL); }`, {}, T.DoubleSide);
 const screenMat = () => make(`varying vec2 vUv; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vUv=uv; gl_Position=projectionMatrix*viewMatrix*w; }`, `uniform sampler2D uA,uB; uniform float uF; varying vec2 vUv; void main(){ if(vP.y>uCut) discard; vec3 c=mix(texture2D(uA,vUv).rgb,texture2D(uB,vUv).rgb,uF)*1.18; gl_FragColor=vec4(mix(c*12.92,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c)),1.); }`, {uA: {value: null}, uB: {value: null}, uF: {value: 0}});
 
-const scene = new T.Scene(), layer = {}; for (const n of ['Arch', 'Props', 'People', 'Paper', 'Route', 'Hall', 'Glow', 'Ink']) scene.add(layer[n] = new T.Group());
+const scene = new T.Scene(), layer = {}; for (const n of ['Arch', 'Props', 'People', 'Paper', 'Roof', 'Route', 'Hall', 'Glow', 'Ink']) scene.add(layer[n] = new T.Group());
 let ticks = 0, total = 1; const tick = () => { ticks++; const b = $('load').querySelector('b'); if (b) b.style.width = 100 * Math.min(1, ticks / total) + '%'; };
 const image = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => { tick(); ok(i); }; i.onerror = () => no(new Error('missing ' + url)); i.src = url; });
 function texture(img, {data = false, repeat = false, mips = true} = {}) { const t = new T.Texture(img); t.colorSpace = data ? T.NoColorSpace : T.SRGBColorSpace; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.anisotropy = data ? 1 : 8; t.needsUpdate = true; return t; }
@@ -53,7 +53,7 @@ function unpack(buf, tex) {
       const A = []; for (const [r, k] of c.shapes) { A.push(new Float32Array(buf.slice(o, o + r * k * 4))); o += r * k * 4; }
       if (c.k === 'glow') { g.setAttribute('position', new T.BufferAttribute(A[0], 3)); g.setAttribute('aC', new T.BufferAttribute(A[1], 3)); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[2]), 1)); mat = c.g === 'Hall' ? mats.hallglow : mats.glow; layer[c.g].add(new T.Mesh(g, mat)); continue; }
       [['position', 3], ['normal', 3], ['uv', 2], ['uv2', 2], ['aC', 4]].forEach(([n, k], i) => A[i].length && g.setAttribute(n, new T.BufferAttribute(A[i], k))); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[5]), 1));
-      const S = {plyfloor: [tex.floor, 1, .30], ply: [tex.ply, .45, .42], steptile: [tex.step, .45, .40], labels: [tex.labels, .2, .5], labels2: [tex.labels2, .2, .5], fascia: [tex.fascia, .2, .5], media: [tex.media, .5, .2]}[c.k], m = new T.Mesh(g);
+      const S = {plyfloor: [tex.floor, 1, .30], ply: [tex.ply, .45, .42], steptile: [tex.step, .45, .40], labels: [tex.labels, .2, .5], labels2: [tex.labels2, .2, .5], fascia: [tex.fascia, .2, .5]}[c.k], m = new T.Mesh(g);
       if (c.k === 'plain') m.material = archMat(null, 0, .45); else if (S) m.material = archMat(...S);
       else { const [x, y, w, h] = tex.map.pos[c.k], [W, H] = tex.map.size, mt = archMat(tex.panels, .10, .5), r = new T.Vector4(x / W, (H - y - h) / H, w / W, h / H); mt.uniforms.uRect.value = r; m.material = mt; const q = A[1]; panels.push({name: c.k, mat: mt, lo: r, mid: V(...c.mid), nor: V(q[0], q[1], q[2]), hi: null, busy: false}); }
       layer.Arch.add(m); continue;
@@ -76,20 +76,20 @@ const cam = new T.PerspectiveCamera(56, 1, .08, 90), planCam = new T.Orthographi
 const orbit = new OrbitControls(cam, canvas); orbit.enableDamping = !calm; orbit.dampingFactor = .09; orbit.minDistance = 2; orbit.maxDistance = 34; orbit.maxPolarAngle = Math.PI / 2 - .03; orbit.enabled = false;
 const planCtl = new OrbitControls(planCam, canvas); planCtl.enableRotate = false; planCtl.screenSpacePanning = true; planCtl.minZoom = .6; planCtl.maxZoom = 8; planCtl.mouseButtons = {LEFT: T.MOUSE.PAN, MIDDLE: T.MOUSE.DOLLY, RIGHT: T.MOUSE.PAN}; planCtl.touches = {ONE: T.TOUCH.PAN, TWO: T.TOUCH.DOLLY_PAN}; planCtl.enabled = false;
 let unlocked = -9e9, mode = 'intro', free = '', yaw = 0, pitch = 0, yawT = 0, pitchT = 0, dirty = true, tipTimer; const keys = new Set(), vel = V(), stick = {x: 0, y: 0, id: null};
-const on = {Paper: 1, People: 1, Route: 1, Hall: 1};
+const on = {Paper: 1, Roof: 1, People: 1, Route: 1, Hall: 1};
 
 function tip(t, s = 6) { clearTimeout(tipTimer); $('tip').textContent = t; $('tip').classList.toggle('off', !t); if (t) tipTimer = setTimeout(() => $('tip').classList.add('off'), s * 1000); }
 const SAY = {look: touch ? 'Drag to look around' : 'Drag to look around, or use the keys to walk', orbit: touch ? 'Drag to turn, pinch to zoom' : 'Drag to turn, scroll to zoom, right-drag to move', plan: 'Drag to move, scroll or pinch to zoom', tour: 'Drag the picture to stop and look around'};
 function setMode(m) {
   mode = m; keys.clear(); vel.set(0, 0, 0); drag = null; tour.on = false; free = ''; dirty = true; if (m !== 'walk' && document.pointerLockElement) document.exitPointerLock();
   const walk = m === 'walk', ui = !['walk', 'intro'].includes(m); $('intro').hidden = m !== 'intro'; $('ui').hidden = !ui; document.body.className = `m-${m}`; canvas.tabIndex = m === 'intro' ? -1 : 0; $('menu').textContent = touch ? 'Menu' : 'Menu (Esc)'; closeCard(); $('dot').hidden = !walk || touch; $('menu').hidden = !walk; $('stick').hidden = !touch || !(walk || m === 'look');
-  document.querySelectorAll('#modes button, #b-tour').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); $('resume').hidden = m !== 'look'; $('tourbar').hidden = m !== 'tour'; $('cutbar').hidden = $('levels').hidden = m !== 'plan'; fold(); $('marks').hidden = m !== 'plan'; $('say').textContent = SAY[m] || '';
+  document.querySelectorAll('#modes button, #b-tour').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === m)); $('resume').hidden = m !== 'look'; $('tourbar').hidden = m !== 'tour'; $('cutbar').hidden = m !== 'plan'; fold(); $('marks').hidden = m !== 'plan'; $('say').textContent = SAY[m] || '';
   orbit.enabled = m === 'orbit'; planCtl.enabled = m === 'plan'; if (m !== 'plan') { U.uCut.value = 99; layer.Ink.visible = false; } show(); if (!walk) tip('');
 }
 const fold = k => { if (k) closeCard(); for (const n of ['more', 'stops', 'show']) $(n).hidden = !(n === k && $(n).hidden); $('b-more').setAttribute('aria-expanded', !$('more').hidden); };
 $('b-more').onclick = () => fold($('stops').hidden && $('show').hidden ? 'more' : ''); $('more').addEventListener('click', e => { if (!['b-stops', 'b-show'].includes(e.target.id)) fold(); });
 $('b-stops').onclick = () => fold('stops'); $('b-show').onclick = () => fold('show');
-function show() { for (const n in on) layer[n].visible = !!on[n]; if (mode === 'plan') layer.Paper.visible = layer.People.visible = false; dirty = true; }
+function show() { for (const n in on) layer[n].visible = !!on[n]; if (mode === 'plan') layer.Paper.visible = layer.Roof.visible = layer.People.visible = false; dirty = true; }
 
 // Free look: the mouse turns the view with no button held. Esc lets go. If the browser refuses to hold the pointer, the view follows the pointer instead.
 function walk(first) {
@@ -158,8 +158,8 @@ let POI = [], here = null;
 function places() {
   const L = info.layout, dir = d => [Math.cos(d * Math.PI / 180), -Math.sin(d * Math.PI / 180)];
   const A = PARTS.views; POI = L.stops.map(s => ({n: s.n, name: CARDS[s.n].t, card: s.n, x: s.x, z: s.z, r: 1.75, at: A[s.n]}));
-  [['nid', 270], ['mdoner', 180], ['media', 90], ['gi', 0]].forEach(([c, d]) => { const [a, b] = dir(d); POI.push({name: CARDS[c].t, card: c, x: a * 7.4, z: b * 7.4, r: 1.75, at: A[c]}); });
-  const [lx, lz] = L.loom; POI.push({name: CARDS.loom.t, card: 'loom', x: lx, z: lz, r: 2.5, at: A.loom}); POI.push({name: CARDS.desk.t, card: 'desk', x: 3.1, z: 8.6, r: 1.5, at: A.desk});
+  [['nid', 270], ['mdoner', 180], ['gi', 90], ['agar', 0]].forEach(([c, d]) => { const [a, b] = dir(d); POI.push({name: CARDS[c].t, card: c, x: a * 7.4, z: b * 7.4, r: 1.75, at: A[c]}); });
+  const [lx, lz] = L.loom; POI.push({name: CARDS.loom.t, card: 'loom', x: lx, z: lz, r: 2.5, at: A.loom});
   $('stops').querySelector('ol').innerHTML = POI.map((p, i) => `<li><button data-i="${i}">${p.n ? `<i>${p.n}</i>` : '<i></i>'}${p.name}</button></li>`).join('');
 }
 $('stops').onclick = e => { const b = e.target.closest('button'); if (b) { fold(); fade(() => { setMode('look'); place(...POI[b.dataset.i].at); }); } };
@@ -198,18 +198,18 @@ function marks() {                                   // drawn on their own sheet
   g.strokeStyle = '#8a5a08'; g.lineWidth = 2; g.setLineDash([9, 7]); for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { g.beginPath(); g.moveTo(...at(x * 12.2, z * 12.2)); g.lineTo(...at(x * .7, z * .7)); g.stroke(); } g.setLineDash([]);
   const pill = (t, x, z, bg, s = fs) => { const [a, b] = at(x, z), L = t.split('|'); g.font = `400 ${s}px 'Libre Baskerville', Georgia, serif`; const w = Math.max(...L.map(q => g.measureText(q).width)) + 14, h = L.length * s * 1.12 + 8; g.fillStyle = bg; g.beginPath(); g.roundRect(a - w / 2, b - h / 2, w, h, 6); g.fill(); g.fillStyle = '#fff'; L.forEach((q, i) => g.fillText(q, a, b + (i - (L.length - 1) / 2) * s * 1.12 + 1.5)); };
   const disc = (x, z, bg, t, r) => { const [a, b] = at(x, z); g.fillStyle = bg; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = `500 ${r * 1.1}px Cinzel, Georgia, serif`; g.fillText(t, a, b + r * .08); };
-  for (const p of info.layout.stops) if (p.n < 12) { const a = p.deg * Math.PI / 180, ca = Math.cos(a), sa = -Math.sin(a), corner = p.deg % 90 !== 0, side = !corner && Math.abs(ca) > .5; const x = corner ? ca * 13.1 : side ? ca * 12.7 : p.x * 1.15, z = corner ? sa * 13.1 : side ? p.z : sa * 12.1; small ? disc(corner ? ca * 12.2 : side ? ca * 12 : p.x, corner ? sa * 12.2 : side ? p.z : sa * 12, '#4a4541', p.n, 11) : pill(PARTS.plan[p.n], x, z, '#4a4541'); }
-  if (!small) { const [lx, lz] = info.layout.loom; for (const [t, x, z] of [['Live loom', lx + .3, lz + 1.95], ['Reception', 3.1, 7.9]]) pill(t, x, z, '#1c1715', fs * .92); for (const [t, x, z] of [['NID products', 0, 5.9], ['MDoNER', -5.9, 0], ['Digital media', 0, -5.9], ['GI products', 5.9, 0]]) pill(t, x, z, '#7a2229'); }
-  pill('Main entrance', small ? 1.6 : 0, small ? 13.1 : 12.3, '#1c1715'); disc(0, 0, '#8a6a2f', '1', small ? 13 : 17); for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) disc(x * 3.4, z * 3.4, '#7a2229', '2', small ? 10 : 13);
+  for (const p of info.layout.stops) if (p.n < 11 && (p.n || !small)) { const a = p.deg * Math.PI / 180, ca = Math.cos(a), sa = -Math.sin(a), corner = p.deg % 90 !== 0, side = !corner && Math.abs(ca) > .5, far = p.n > 7 ? 2.6 : 3.6; const x = corner ? p.x + ca * far : side ? ca * 12.7 : p.x * (p.n ? 1.15 : 1.6), z = corner ? p.z + sa * far : side ? p.z : sa * 12.1; small ? disc(corner ? p.x + ca * 2.2 : side ? ca * 12 : p.x, corner ? p.z + sa * 2.2 : side ? p.z : sa * 12, '#4a4541', p.n, 11) : pill(PARTS.plan[p.n], x, z, '#4a4541'); }
+  if (!small) { const [lx, lz] = info.layout.loom; for (const [t, x, z] of [['Live loom', lx + .3, lz + 1.95]]) pill(t, x, z, '#1c1715', fs * .92); for (const [t, x, z] of [['NID products', 0, 5.9], ['USPs', -5.9, 0], ['GI products', 0, -5.9], ['Agarwood and|bamboo', 5.9, 0]]) pill(t, x, z, '#7a2229'); }
+  pill('Main entrance', small ? 1.6 : 0, small ? 13.1 : 12.3, '#1c1715');
 }
 const inkMat = new T.MeshBasicMaterial({color: '#2b2422', toneMapped: false, depthTest: true});
 function ink() { const h = U.uCut.value; for (const m of layer.Ink.children) m.geometry.dispose(); layer.Ink.clear(); const add = q => { const s = new T.Shape(q.map(([x, z]) => new T.Vector2(x, -z))), m = new T.Mesh(new T.ShapeGeometry(s, 20), inkMat); m.rotation.x = -Math.PI / 2; m.position.y = h; layer.Ink.add(m); };
-  if (h < 2.9) for (const p of info.layout.poly) if (p[0] === 'Walls' || p[0] === 'Posts') add(p.slice(1)); if (h < 2.9) for (const [n, x, z, r] of info.layout.round) if (n === 'Posts') add([...Array(20)].map((_, i) => [x + r * Math.cos(i * Math.PI / 10), z + r * Math.sin(i * Math.PI / 10)])); if (h < 4.27) add([...Array(8)].map((_, i) => [.649 * Math.cos((i + .5) * Math.PI / 4), .649 * Math.sin((i + .5) * Math.PI / 4)]));
+  if (h < 2.9) for (const p of info.layout.poly) if (p[0] === 'Walls' || p[0] === 'Posts') add(p.slice(1)); if (h < 2.9) for (const [n, x, z, r] of info.layout.round) if (n === 'Posts') add([...Array(20)].map((_, i) => [x + r * Math.cos(i * Math.PI / 10), z + r * Math.sin(i * Math.PI / 10)])); if (h < 2.3) add([...Array(8)].map((_, i) => [.649 * Math.cos((i + .5) * Math.PI / 4), .649 * Math.sin((i + .5) * Math.PI / 4)]));
   if (h < 2.438) for (let a = 0; a < 4; a++) { const c = Math.cos(a * Math.PI / 2), s = Math.sin(a * Math.PI / 2), l = Math.min(5, (2.438 - h) / .4676), w = 1.5 - .1 * l; add([[-1.5, 2.6], [1.5, 2.6], [w, 2.6 + l], [-w, 2.6 + l]].map(([x, z]) => [x * c - z * s, x * s + z * c])); } layer.Ink.visible = true; dirty = true; }
 $('c-pos').oninput = e => { U.uCut.value = +e.target.value; $('c-val').textContent = (+e.target.value).toFixed(1); ink(); };
 
 // ---------- show, pictures, idea ----------
-const NAMES = {Paper: 'Paper ceiling', People: 'People', Route: 'Dignitary route', Hall: 'Exhibition hall'};
+const NAMES = {Paper: 'Paper ceiling', Roof: 'Bamboo roof', People: 'People', Route: 'Dignitary route', Hall: 'Exhibition hall'};
 $('show').insertAdjacentHTML('beforeend', Object.entries(NAMES).map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked>${n}</label>`).join('') + '<label><input type="checkbox" data-k="lite">Lighter graphics</label>' + (touch ? '' : '<p>Press H to hide all controls, for a clean picture</p>'));
 $('show').onchange = e => { const k = e.target.dataset.k; if (k === 'lite') { opt.lite = e.target.checked; size(); } else on[k] = +e.target.checked; show(); };
 let pi = 0; const pics = $('pics'), pic = d => { pi = (pi + d + PICS.length) % PICS.length; pics.querySelector('img').src = `./pics/${PICS[pi][0]}.webp`; pics.querySelector('img').alt = PICS[pi][1]; pics.querySelector('p').textContent = `${PICS[pi][1]} (${pi + 1} of ${PICS.length})`; new Image().src = `./pics/${PICS[(pi + 1) % PICS.length][0]}.webp`; };
@@ -221,7 +221,7 @@ function sharpen() {
   if (mode === 'plan' || mode === 'orbit') return; const p = cam.position, K = opt.light || opt.lite ? 3 : 7, d = V(), want = new Set(panels.map(q => ({q, d: d.subVectors(p, q.mid).length(), f: d.dot(q.nor)})).filter(o => o.f > 0 && o.d < 11).sort((a, b) => a.d - b.d).slice(0, K).map(o => o.q));
   for (const q of panels) { if (want.has(q)) { if (!q.hi && !q.busy) { q.busy = true; image(`./p/${q.name}.webp`).then(i => { q.hi = texture(i); gl.initTexture(q.hi); q.mat.uniforms.uMap.value = q.hi; q.mat.uniforms.uRect.value = new T.Vector4(0, 0, 1, 1); dirty = true; }).catch(() => {}).finally(() => q.busy = false); } }
     else if (q.hi && d.subVectors(p, q.mid).length() > 12.5) { q.mat.uniforms.uMap.value = tex.panels; q.mat.uniforms.uRect.value = q.lo; q.hi.dispose(); q.hi = null; } } }
-let filmsAsked = false; const FILMS = {1: 'abcd', 2: 'abc', 3: 'abc', 4: 'abc', 5: 'abcd'};
+let filmsAsked = false; const FILMS = {1: 'abcd', 2: 'abc', 3: 'abc', 4: 'abc'};
 function films(now) { const near = Math.hypot(cam.position.x, cam.position.z) < 8.5 && mode !== 'plan' && mode !== 'orbit'; if (!near) return false; if (!filmsAsked) { filmsAsked = true; for (const s of screens) for (const [i, x] of [...FILMS[s.n]].entries()) if (i) image(`./s/${s.n}${x}.webp`).then(im => s.list[i] = texture(im)).catch(() => {}); }
   let live = false; for (const s of screens) { const all = s.list.filter(Boolean).length, u = s.m.material.uniforms; if (all < 2) continue; const c = (now / 6000 + s.n * .23), i = Math.floor(c) % all, f = smooth((c % 1 - .86) / .14); if (s.k !== i || f !== u.uF.value) { live = true; s.k = i; u.uA.value = s.list[i]; u.uB.value = s.list[(i + 1) % all]; u.uF.value = f; } } return live && !calm; }
 
@@ -229,7 +229,7 @@ function films(now) { const near = Math.hypot(cam.position.x, cam.position.z) < 
 let npcT = 0, w0 = 0, h0 = 0, q = 1, still = 0, ema = 14, sharp = false, prev = 0, checked = 0; const seen = new T.Matrix4();
 const cap = max => Math.min(devicePixelRatio, max, Math.sqrt((opt.lite ? 1.0e6 : opt.light ? 1.5e6 : 2.6e6) / (w0 * h0)) * (max > 1.5 ? 1.35 : 1));
 function setRes(r) { r = Math.max(.5, r); if (Math.abs(gl.getPixelRatio() - r) > .02) gl.setPixelRatio(r); }
-function size() { w0 = innerWidth; h0 = innerHeight; const a = w0 / h0, tall = a < 1; gl.setSize(w0, h0, false); cam.aspect = a; cam.fov = tall ? 77 : 56; cam.updateProjectionMatrix(); const phone = w0 <= 860, top = 62, low = phone ? 215 : 118, left = phone || w0 < 1100 ? 0 : 150, s = Math.max((phone ? 13.4 : 13.2) * h0 / Math.max(160, h0 - top - low), (phone ? 13 : 15.5) * w0 / Math.max(200, w0 - left) / a); Object.assign(planCam, {left: -s * a, right: s * a, top: s, bottom: -s}); planCam.updateProjectionMatrix(); shift = [-(left / 2) / w0 * 2 * s * a, (low - top) / 2 / h0 * 2 * s]; sharp = false; dirty = true; }
+function size() { w0 = innerWidth; h0 = innerHeight; const a = w0 / h0, tall = a < 1; gl.setSize(w0, h0, false); cam.aspect = a; cam.fov = tall ? 77 : 56; cam.updateProjectionMatrix(); const phone = w0 <= 860, top = 62, low = 118, left = 0, s = Math.max((phone ? 13.4 : 13.2) * h0 / Math.max(160, h0 - top - low), (phone ? 13 : 15.5) * w0 / Math.max(200, w0 - left) / a); Object.assign(planCam, {left: -s * a, right: s * a, top: s, bottom: -s}); planCam.updateProjectionMatrix(); shift = [-(left / 2) / w0 * 2 * s * a, (low - top) / 2 / h0 * 2 * s]; sharp = false; dirty = true; }
 addEventListener('resize', size); addEventListener('orientationchange', size);
 function frame(now) {
   if (now - prev < 15.4) return; const dt = Math.min((now - prev) / 1000, .12); const gap = now - prev; prev = now; if (mode === 'intro' || !$('pics').hidden || !$('idea').hidden) return;
@@ -237,7 +237,7 @@ function frame(now) {
   const C = mode === 'plan' ? planCam : cam; C.updateMatrixWorld(); if (now - checked > 260) { checked = now; locate(); sharpen(); }
   const high = mode === 'plan' || cam.position.y > 4.4; if (films(now)) dirty = true; const key = C.matrixWorld.equals(seen) ? 0 : 1; if (key) seen.copy(C.matrixWorld);
   if (npc && on.People && mode !== 'plan' && (key || dirty || now - npcT > 31)) { const live = npc.update(calm ? 0 : (now - npcT) / 1000, C, mode === 'orbit' ? null : cam.position); npcT = now; if (live && !calm) dirty = true; }      // people move at 30 pictures a second when you stand still
-  if (key || dirty) { layer.Paper.visible = !!on.Paper && !high; layer.Hall.visible = !!on.Hall && !high; if (mode !== 'plan') U.uCut.value = high ? 4.45 : 99; gl.setClearColor(high ? '#d9d4cb' : '#3b3a38'); const near = mode === 'orbit' ? clamp(cam.position.length() * .04, .08, 1) : .08; if (Math.abs(near - cam.near) > .02) { cam.near = near; cam.updateProjectionMatrix(); }
+  if (key || dirty) { layer.Paper.visible = !!on.Paper && !high; layer.Roof.visible = !!on.Roof && !high; layer.Hall.visible = !!on.Hall && !high; if (mode !== 'plan') U.uCut.value = high ? 4.45 : 99; gl.setClearColor(high ? '#d9d4cb' : '#3b3a38'); const near = mode === 'orbit' ? clamp(cam.position.length() * .04, .08, 1) : .08; if (Math.abs(near - cam.near) > .02) { cam.near = near; cam.updateProjectionMatrix(); }
     if (key) { still = now; sharp = false; if (gap < 200) { ema += (gap - ema) * .08; if (ema > 24 && q > .55) { q *= .88; ema = 18; } else if (ema < 17.6 && q < 1) q = Math.min(1, q * 1.004); } setRes(cap(1.5) * q); } else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2) * Math.max(.7, q)); }
     gl.render(scene, C); dirty = false; if (mode === 'plan') marks(); }
   else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2)); gl.render(scene, C); }      // crisp picture as soon as you stand still
@@ -247,7 +247,7 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); tip('The 
 // ---------- open ----------
 const tex = {};
 try {
-  const m = opt.light ? '_m' : '', files = {floor: `floor${m}`, ply: 'ply', step: 'step', labels: 'labels', labels2: 'labels2', fascia: 'fascia', media: 'media', panels: `panels${m}`, people: `people${m}`, hair: `hair${m}`, layers: 'layers', light: `light${m}`, env: `env${m}`}; total = Object.keys(files).length + PARTS.parts + 6;
+  const m = opt.light ? '_m' : '', files = {floor: `floor${m}`, ply: 'ply', step: 'step', labels: 'labels', labels2: 'labels2', fascia: 'fascia', panels: `panels${m}`, people: `people${m}`, hair: `hair${m}`, layers: 'layers', light: `light${m}`, env: `env${m}`}; total = Object.keys(files).length + PARTS.parts + 6;
   const parts = Promise.all([...Array(PARTS.parts)].map((_, i) => import(`./m${i}.js`).then(x => { tick(); return Uint8Array.from(atob(x.default), c => c.charCodeAt(0)); })));
   const got = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await image(`./${f}.webp`).catch(() => image(`./${f}.webp?again`)).catch(e => { if (['light', 'layers', 'panels'].includes(k)) throw e; const c = document.createElement('canvas'); c.width = c.height = 4; return c; })]))); const rep = {floor: 1, ply: 1, step: 1};
   for (const k in got) if (!['layers', 'light', 'env'].includes(k)) tex[k] = texture(got[k], {repeat: !!rep[k]}); tex.map = PARTS.panels; U.uArr.value = stack(got.layers); U.uLM.value = texture(got.light, {data: true, mips: false}); U.uEnv.value = texture(got.env, {data: true, repeat: true});
