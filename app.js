@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {OrbitControls} from './lib/OrbitControls.js';
-import {CARDS, PICS, IDEA, PARTS} from './text.js';
+import {CARDS, PICS, IDEA, PARTS, CEILINGS} from './text.js';
 import {People} from './people.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -31,52 +31,59 @@ const stackMat = uv => make(STACK_V, `uniform sampler2DArray uArr; ${HEAD} gl_Fr
 const peopleMat = (map, hair) => make(STACK_V, `uniform sampler2D uMap; ${HEAD} vec4 t=texture2D(uMap,vUv); ${hair ? 'if(t.a<.42) discard;' : ''} gl_FragColor=done(shade(t.rgb,vL*1.08,n,.22,.55)); }`, {uUV: {value: 1}, uMap: {value: map}}, hair ? T.DoubleSide : T.FrontSide);
 const plainMat = hall => make(STACK_V, `uniform float uHall; ${HEAD} ${hall ? 'if(vP.y>uHall) discard;' : ''} gl_FragColor=done(vL${hall ? '*vec3(2.1,1.92,1.62)' : '*.90'}); }`, {uUV: {value: 1}}, T.DoubleSide);
 const ARCH_V = `attribute vec2 uv2; attribute vec4 aC; varying vec2 vUv,vLm; varying vec4 vC; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=normal; vUv=uv; vLm=uv2; vC=aC; gl_Position=projectionMatrix*viewMatrix*w; }`;
-const archMat = (map, spec, rough) => make(ARCH_V, `uniform sampler2D uMap,uLM; uniform vec4 uRect; uniform vec2 uS; varying vec2 vUv,vLm; varying vec4 vC; void main(){ if(vP.y>uCut) discard; vec3 l=texture2D(uLM,vLm).rgb; l=l*l*uL; ${map ? 'vec3 a=texture2D(uMap,uRect.xy+vUv*uRect.zw).rgb; float s=uS.x;' : 'vec3 a=vC.rgb; float s=vC.a;'} gl_FragColor=done(shade(a,l,normalize(vN),s,uS.y)); }`, {uMap: {value: map}, uRect: {value: new T.Vector4(0, 0, 1, 1)}, uS: {value: new T.Vector2(spec, rough)}});
+const archMat = (map, spec, rough) => make(ARCH_V, `uniform sampler2D uMap,uLM; uniform vec4 uRect; uniform vec2 uS; varying vec2 vUv,vLm; varying vec4 vC; void main(){ if(vP.y>uCut) discard; vec3 l=texture2D(uLM,vLm).rgb; l=l*l*uL; ${map ? 'vec3 a=texture2D(uMap,uRect.xy+vUv*uRect.zw).rgb; float s=uS.x;' : 'vec3 a=vC.rgb; float s=vC.a;'} gl_FragColor=done(shade(a,l,normalize(vN),s,uS.y)); }`, {uMap: {value: map}, uRect: {value: new T.Vector4(0, 0, 1, 1)}, uS: {value: new T.Vector2(spec, rough)}}, T.DoubleSide);
 const glowMat = hall => make(`attribute vec3 aC; varying vec3 vL; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vL=aC; gl_Position=projectionMatrix*viewMatrix*w; }`, `varying vec3 vL; uniform float uHall; void main(){ if(vP.y>uCut${hall ? '||vP.y>uHall' : ''}) discard; gl_FragColor=done(vL); }`, {}, T.DoubleSide);
 const screenMat = () => make(`varying vec2 vUv; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vUv=uv; gl_Position=projectionMatrix*viewMatrix*w; }`, `uniform sampler2D uA,uB; uniform float uF; varying vec2 vUv; void main(){ if(vP.y>uCut) discard; vec3 c=mix(texture2D(uA,vUv).rgb,texture2D(uB,vUv).rgb,uF)*1.18; gl_FragColor=vec4(mix(c*12.92,1.055*pow(max(c,1e-5),vec3(1./2.4))-.055,step(.0031308,c)),1.); }`, {uA: {value: null}, uB: {value: null}, uF: {value: 0}});
 
-const scene = new T.Scene(), layer = {}; for (const n of ['Arch', 'Props', 'People', 'Paper', 'Roof', 'Route', 'Hall', 'Glow', 'Ink']) scene.add(layer[n] = new T.Group());
+const glassMat = () => { const m = make(`void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=normal; gl_Position=projectionMatrix*viewMatrix*w; }`, `void main(){ if(vP.y>uCut) discard; vec3 n=normalize(gl_FrontFacing?vN:-vN),v=normalize(cameraPosition-vP); float f=.04+.66*pow(1.-clamp(dot(n,v),0.,1.),5.); vec3 e=env(vP,reflect(-v,n),.10); e*=min(1.,1.1/max(max(e.r,max(e.g,e.b)),.001)); gl_FragColor=vec4(done(e*f*.55).rgb*smoothstep(.0,.05,f)*.8,.025+f*.30); }`, {}, T.DoubleSide); Object.assign(m, {transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor}); return m; };
+const scene = new T.Scene(), layer = {}; for (const n of ['Arch', 'Props', 'People', 'Ceil', 'Roof', 'Route', 'Hall', 'Glow', 'Ink']) scene.add(layer[n] = new T.Group());
 let ticks = 0, total = 1; const tick = () => { ticks++; const b = $('load').querySelector('b'); if (b) b.style.width = 100 * Math.min(1, ticks / total) + '%'; };
-const image = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => { tick(); ok(i); }; i.onerror = () => no(new Error('missing ' + url)); i.src = url; });
+const image = url => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const f = () => { tick(); ok(i); }; i.decode ? i.decode().then(f, f) : f(); }; i.onerror = () => no(new Error('missing ' + url)); i.src = url; });      // decoded away from the drawing thread, so walking does not stutter
 function texture(img, {data = false, repeat = false, mips = true} = {}) { const t = new T.Texture(img); t.colorSpace = data ? T.NoColorSpace : T.SRGBColorSpace; t.wrapS = t.wrapT = repeat ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.generateMipmaps = mips; t.minFilter = mips ? T.LinearMipmapLinearFilter : T.LinearFilter; t.anisotropy = data ? 1 : 8; t.needsUpdate = true; return t; }
-function stack(img) { const s = opt.light ? 256 : 512, n = 23, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d', {willReadFrequently: true}), d = new Uint8Array(s * s * 4 * n); g.setTransform(1, 0, 0, -1, 0, s);
-  for (let i = 0; i < n; i++) { g.drawImage(img, (i % 4) * 512, (i >> 2) * 512, 512, 512, 0, 0, s, s); d.set(g.getImageData(0, 0, s, s).data, i * s * s * 4); }
+function stack(img) { const s0 = img.width / 4, s = opt.light ? 256 : 512, n = 27, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d', {willReadFrequently: true}), d = new Uint8Array(s * s * 4 * n); g.setTransform(1, 0, 0, -1, 0, s);
+  for (let i = 0; i < n; i++) { g.drawImage(img, (i % 4) * s0, (i >> 2) * s0, s0, s0, 0, 0, s, s); d.set(g.getImageData(0, 0, s, s).data, i * s * s * 4); }
   const t = new T.DataArrayTexture(d, s, s, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; }
 
-const panels = [], screens = []; let info, npc = null;
-function unpack(buf, tex) {
-  const n0 = new DataView(buf).getUint32(0, true); info = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n0))); let o = 4 + n0;
-  const mats = {stack: {}, people: peopleMat(tex.people), hair: peopleMat(tex.hair, true), plain: plainMat(false), hall: plainMat(true), glow: glowMat(false), hallglow: glowMat(true)};
-  for (const c of info.chunks) {
-    const g = new T.BufferGeometry(); let mat;
+const panels = [], screens = [], parts = [], late = {}; let info, npc = null, mats = null;
+function unpack(buf, tex, into) {              // one file of the model; the first one also brings the layout
+  const n0 = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n0))); let o = 4 + n0; if (head.layout) info = head;
+  mats ??= {stack: {}, plain: plainMat(false), hall: plainMat(true), glow: glowMat(false), hallglow: glowMat(true), glass: glassMat()};
+  for (const c of head.chunks) {
+    const g = new T.BufferGeometry(), home = into || layer[c.g]; let mat;
     if (c.shapes) {
       const A = []; for (const [r, k] of c.shapes) { A.push(new Float32Array(buf.slice(o, o + r * k * 4))); o += r * k * 4; }
-      if (c.k === 'glow') { g.setAttribute('position', new T.BufferAttribute(A[0], 3)); g.setAttribute('aC', new T.BufferAttribute(A[1], 3)); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[2]), 1)); mat = c.g === 'Hall' ? mats.hallglow : mats.glow; layer[c.g].add(new T.Mesh(g, mat)); continue; }
+      if (c.k === 'glow') { g.setAttribute('position', new T.BufferAttribute(A[0], 3)); g.setAttribute('aC', new T.BufferAttribute(A[1], 3)); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[2]), 1)); mat = c.g === 'Hall' ? mats.hallglow : mats.glow; home.add(new T.Mesh(g, mat)); continue; }
+      if (c.k === 'glass') { g.setAttribute('position', new T.BufferAttribute(A[0], 3)); g.setAttribute('normal', new T.BufferAttribute(A[1], 3)); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[2]), 1)); const m = new T.Mesh(g, mats.glass); m.renderOrder = 3; home.add(m); continue; }
       [['position', 3], ['normal', 3], ['uv', 2], ['uv2', 2], ['aC', 4]].forEach(([n, k], i) => A[i].length && g.setAttribute(n, new T.BufferAttribute(A[i], k))); g.setIndex(new T.BufferAttribute(Uint32Array.from(A[5]), 1));
-      const S = {plyfloor: [tex.floor, 1, .30], ply: [tex.ply, .45, .42], steptile: [tex.step, .45, .40], labels: [tex.labels, .2, .5], labels2: [tex.labels2, .2, .5], fascia: [tex.fascia, .2, .5]}[c.k], m = new T.Mesh(g);
-      if (c.k === 'plain') m.material = archMat(null, 0, .45); else if (S) m.material = archMat(...S);
-      else { const [x, y, w, h] = tex.map.pos[c.k], [W, H] = tex.map.size, mt = archMat(tex.panels, .10, .5), r = new T.Vector4(x / W, (H - y - h) / H, w / W, h / H); mt.uniforms.uRect.value = r; m.material = mt; const q = A[1]; panels.push({name: c.k, mat: mt, lo: r, mid: V(...c.mid), nor: V(q[0], q[1], q[2]), hi: null, busy: false}); }
-      layer.Arch.add(m); continue;
+      const S = {plyfloor: [tex.floor, 1, .30], ply: [tex.ply, .45, .42], steptile: [tex.step, .45, .40], gravel: [tex.gravel, .1, .9], labels: [tex.labels, .2, .5], labels2: [tex.labels2, .2, .5], fascia: [tex.fascia, .2, .5], minis: [tex.minis, .12, .5], patt: [tex.patt, .06, .8]}[c.k], m = new T.Mesh(g);
+      if (c.k === 'plain') m.material = archMat(null, 0, .45); else if (S) { m.material = archMat(...S); if (LATE.includes(c.k)) (late[c.k] ??= []).push(m.material); }
+      else { const base = c.k.split('@')[0], [x, y, w, h] = tex.map.pos[base], [W, H] = tex.map.size, lit = /^(outc|x)_/.test(base), mt = archMat(tex.panels, lit ? .04 : .10, .5), r = new T.Vector4(x / W, (H - y - h) / H, w / W, h / H); mt.uniforms.uRect.value = r; m.material = mt; const q = A[1]; panels.push({name: base, mat: mt, lo: r, mid: V(...c.mid), nor: V(q[0], q[1], q[2]), far: base[0] === 'o' ? 15 : 11, hi: false}); }
+      home.add(m); continue;
     }
     const b = new Uint8Array(buf, o, c.len), n = c.n; o += c.len; let p = 0;
     const u16 = (a, k, s) => { for (let i = 0, v = 0; i < n; i++) { v = v + b[p + i] + (b[p + n + i] << 8) & 65535; a[i * s + k] = v; } p += 2 * n; }, u8 = (a, k, s) => { for (let i = 0, v = 0; i < n; i++) { v = v + b[p + i] & 255; a[i * s + k] = v; } p += n; };
-    const P = new Uint16Array(n * 4), N = new Uint8Array(n * 4), UV = new Uint16Array(n * 2), M = new Uint8Array(n * 4), L = new Uint8Array(n * 4);
-    for (const k of [0, 1, 2]) u16(P, k, 4); for (const k of [0, 1, 2]) u8(N, k, 4); for (const k of [0, 1]) u16(UV, k, 2); for (const k of [0, 1, 2]) u8(M, k, 4); for (const k of [0, 1, 2]) u8(L, k, 4);
+    const P = new Uint16Array(n * 4), N = new Int8Array(n * 4), UV = new Uint16Array(n * 2), M = new Uint8Array(n * 4), L8 = new Uint8Array(n * 4), L = new Uint16Array(n * 4);
+    for (const k of [0, 1, 2]) u16(P, k, 4); { const e = new Uint8Array(n * 2); u8(e, 0, 2); u8(e, 1, 2); for (let i = 0; i < n; i++) { let x = e[2 * i] / 126 - 1, y = e[2 * i + 1] / 126 - 1; const z = 1 - Math.abs(x) - Math.abs(y); if (z < 0) { const t = x; x = (1 - Math.abs(y)) * (t >= 0 ? 1 : -1); y = (1 - Math.abs(t)) * (y >= 0 ? 1 : -1); } const l = 127 / Math.hypot(x, y, z); N[4 * i] = x * l; N[4 * i + 1] = y * l; N[4 * i + 2] = z * l; } }
+    for (const k of [0, 1]) u16(UV, k, 2); for (const k of [0, 1, 2]) u8(M, k, 4); for (const k of [0, 1, 2]) u8(L8, k, 4);
+    for (let i = 0; i < 4 * n; i += 4) { const y = L8[i] * 257, r = y * L8[i + 1] / 128, b = y * L8[i + 2] / 128, g = (y - .3 * r - .11 * b) / .59; L[i] = Math.min(65535, r); L[i + 1] = clamp(g, 0, 65535); L[i + 2] = Math.min(65535, b); }      // strength and colour of the light are stored apart
     const I = new (n < 65536 ? Uint16Array : Uint32Array)(c.m); for (let i = 0, h = 0; i < c.m; i++) { const d = b[p + i] | b[p + c.m + i] << 8 | b[p + 2 * c.m + i] << 16; I[i] = h - d; if (!d) h++; }
-    g.setAttribute('position', new T.BufferAttribute(P, 4, true)); g.setAttribute('normal', new T.BufferAttribute(new Int8Array(N.buffer), 4, true)); g.setAttribute('aL', new T.BufferAttribute(L, 4, true));
+    g.setAttribute('position', new T.BufferAttribute(P, 4, true)); g.setAttribute('normal', new T.BufferAttribute(N, 4, true)); g.setAttribute('aL', new T.BufferAttribute(L, 4, true));
     if (c.k !== 'plain') { g.setAttribute('uv', new T.BufferAttribute(UV, 2, true)); g.setAttribute('aM', new T.BufferAttribute(M, 4, true)); } g.setIndex(new T.BufferAttribute(I, 1)); g.boundingSphere = new T.Sphere(V(.5, .5, .5), .8661);
-    mat = c.k === 'stack' ? mats.stack[c.uv[1]] ??= stackMat(c.uv[1]) : c.k === 'plain' ? c.g === 'Hall' ? mats.hall : mats.plain : mats[c.k];
-    const m = new T.Mesh(g, mat); m.matrixAutoUpdate = false; m.matrix.makeScale(...c.sz).setPosition(...c.lo); layer[c.g].add(m);
+    mat = c.k === 'stack' ? mats.stack[c.uv[1]] ??= stackMat(c.uv[1]) : c.g === 'Hall' ? mats.hall : mats.plain;
+    const m = new T.Mesh(g, mat); m.matrixAutoUpdate = false; m.matrix.makeScale(...c.sz).setPosition(...c.lo); home.add(m); if (c.vis) parts.push({m, vis: Uint8Array.from(atob(c.vis), q => q.charCodeAt(0))});
   }
-  for (const s of info.screens) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(s.p.flat()), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]); const m = new T.Mesh(g, screenMat()); layer.Arch.add(m); screens.push({n: s.n, m, i: 0, t: 0, list: []}); }
+  seenFrom = -2; for (const s of head.screens || []) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(s.p.flat()), 3)); g.setAttribute('uv', new T.BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2)); g.setIndex([0, 1, 2, 0, 2, 3]); const m = new T.Mesh(g, screenMat()); layer.Arch.add(m); screens.push({n: s.n, m, i: 0, t: 0, list: []}); }
 }
+// parts that stand completely behind walls from where you are, are not drawn at all (worked out beforehand for every square metre)
+let seenFrom = -2;
+function cull(all) { const n = info.cells, i = Math.floor(cam.position.x + n / 2), j = Math.floor(cam.position.z + n / 2), k = all || i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i; if (k === seenFrom) return; seenFrom = k; for (const p of parts) p.m.visible = k < 0 || !!(p.vis[k >> 3] >> (k & 7) & 1); }
 
 // ---------- cameras ----------
 const cam = new T.PerspectiveCamera(56, 1, .08, 90), planCam = new T.OrthographicCamera(-14, 14, 14, -14, 1, 80); planCam.position.set(0, 40, 0); planCam.up.set(0, 0, -1); planCam.lookAt(0, 0, 0);
 const orbit = new OrbitControls(cam, canvas); orbit.enableDamping = !calm; orbit.dampingFactor = .09; orbit.minDistance = 2; orbit.maxDistance = 34; orbit.maxPolarAngle = Math.PI / 2 - .03; orbit.enabled = false;
 const planCtl = new OrbitControls(planCam, canvas); planCtl.enableRotate = false; planCtl.screenSpacePanning = true; planCtl.minZoom = .6; planCtl.maxZoom = 8; planCtl.mouseButtons = {LEFT: T.MOUSE.PAN, MIDDLE: T.MOUSE.DOLLY, RIGHT: T.MOUSE.PAN}; planCtl.touches = {ONE: T.TOUCH.PAN, TWO: T.TOUCH.DOLLY_PAN}; planCtl.enabled = false;
 let unlocked = -9e9, mode = 'intro', free = '', yaw = 0, pitch = 0, yawT = 0, pitchT = 0, dirty = true, tipTimer; const keys = new Set(), vel = V(), stick = {x: 0, y: 0, id: null};
-const on = {Paper: 1, Roof: 1, People: 1, Route: 1, Hall: 1};
+const on = {Ceil: 1, Roof: 1, People: 1, Route: 1, Hall: 1};
 
 function tip(t, s = 6) { clearTimeout(tipTimer); $('tip').textContent = t; $('tip').classList.toggle('off', !t); if (t) tipTimer = setTimeout(() => $('tip').classList.add('off'), s * 1000); }
 const SAY = {look: touch ? 'Drag to look around' : 'Drag to look around, or use the keys to walk', orbit: touch ? 'Drag to turn, pinch to zoom' : 'Drag to turn, scroll to zoom, right-drag to move', plan: 'Drag to move, scroll or pinch to zoom', tour: 'Drag the picture to stop and look around'};
@@ -89,7 +96,7 @@ function setMode(m) {
 const fold = k => { if (k) closeCard(); for (const n of ['more', 'stops', 'show']) $(n).hidden = !(n === k && $(n).hidden); $('b-more').setAttribute('aria-expanded', !$('more').hidden); };
 $('b-more').onclick = () => fold($('stops').hidden && $('show').hidden ? 'more' : ''); $('more').addEventListener('click', e => { if (!['b-stops', 'b-show'].includes(e.target.id)) fold(); });
 $('b-stops').onclick = () => fold('stops'); $('b-show').onclick = () => fold('show');
-function show() { for (const n in on) layer[n].visible = !!on[n]; if (mode === 'plan') layer.Paper.visible = layer.Roof.visible = layer.People.visible = false; dirty = true; }
+function show() { for (const n in on) layer[n].visible = !!on[n]; if (mode === 'plan') layer.Ceil.visible = layer.Roof.visible = layer.People.visible = false; dirty = true; }
 
 // Free look: the mouse turns the view with no button held. Esc lets go. If the browser refuses to hold the pointer, the view follows the pointer instead.
 function walk(first) {
@@ -151,7 +158,7 @@ function step(dt) {
   cam.position.y = EYE; cam.rotation.set(pitch, yaw, 0, 'YXZ');
 }
 function place(x, z, tx, ty, tz) { cam.position.set(x, EYE, z); settle(cam.position); yaw = yawT = Math.atan2(cam.position.x - tx, cam.position.z - tz); pitch = pitchT = Math.atan2(ty - EYE, Math.hypot(tx - cam.position.x, tz - cam.position.z)); vel.set(0, 0, 0); dirty = true; }
-const START = [0, 13.9, 0, 2.15, 0], fade = f => { $('fade').classList.add('on'); setTimeout(() => { f(); dirty = true; setTimeout(() => $('fade').classList.remove('on'), 90); }, calm ? 0 : 200); };
+const START = [0, 15.1, 0, 2.05, 0], fade = f => { $('fade').classList.add('on'); setTimeout(() => { f(); dirty = true; setTimeout(() => $('fade').classList.remove('on'), 90); }, calm ? 0 : 200); };
 
 // ---------- places, details ----------
 let POI = [], here = null;
@@ -159,7 +166,7 @@ function places() {
   const L = info.layout, dir = d => [Math.cos(d * Math.PI / 180), -Math.sin(d * Math.PI / 180)];
   const A = PARTS.views; POI = L.stops.map(s => ({n: s.n, name: CARDS[s.n].t, card: s.n, x: s.x, z: s.z, r: 1.75, at: A[s.n]}));
   [['nid', 270], ['mdoner', 180], ['gi', 90], ['agar', 0]].forEach(([c, d]) => { const [a, b] = dir(d); POI.push({name: CARDS[c].t, card: c, x: a * 7.4, z: b * 7.4, r: 1.75, at: A[c]}); });
-  const [lx, lz] = L.loom; POI.push({name: CARDS.loom.t, card: 'loom', x: lx, z: lz, r: 2.5, at: A.loom});
+  const [lx, lz] = L.loom; POI.push({name: CARDS.loom.t, card: 'loom', x: lx, z: lz, r: 2.5, at: A.loom}); for (const c of L.corners) POI.push({name: CARDS[c.k].t, card: c.k, x: c.x, z: c.z, r: 2.7, at: A[c.k]});
   $('stops').querySelector('ol').innerHTML = POI.map((p, i) => `<li><button data-i="${i}">${p.n ? `<i>${p.n}</i>` : '<i></i>'}${p.name}</button></li>`).join('');
 }
 $('stops').onclick = e => { const b = e.target.closest('button'); if (b) { fold(); fade(() => { setMode('look'); place(...POI[b.dataset.i].at); }); } };
@@ -199,7 +206,7 @@ function marks() {                                   // drawn on their own sheet
   const pill = (t, x, z, bg, s = fs) => { const [a, b] = at(x, z), L = t.split('|'); g.font = `400 ${s}px 'Libre Baskerville', Georgia, serif`; const w = Math.max(...L.map(q => g.measureText(q).width)) + 14, h = L.length * s * 1.12 + 8; g.fillStyle = bg; g.beginPath(); g.roundRect(a - w / 2, b - h / 2, w, h, 6); g.fill(); g.fillStyle = '#fff'; L.forEach((q, i) => g.fillText(q, a, b + (i - (L.length - 1) / 2) * s * 1.12 + 1.5)); };
   const disc = (x, z, bg, t, r) => { const [a, b] = at(x, z); g.fillStyle = bg; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = `500 ${r * 1.1}px Cinzel, Georgia, serif`; g.fillText(t, a, b + r * .08); };
   for (const p of info.layout.stops) if (p.n < 11 && (p.n || !small)) { const a = p.deg * Math.PI / 180, ca = Math.cos(a), sa = -Math.sin(a), corner = p.deg % 90 !== 0, side = !corner && Math.abs(ca) > .5, far = p.n > 7 ? 2.6 : 3.6; const x = corner ? p.x + ca * far : side ? ca * 12.7 : p.x * (p.n ? 1.15 : 1.6), z = corner ? p.z + sa * far : side ? p.z : sa * 12.1; small ? disc(corner ? p.x + ca * 2.2 : side ? ca * 12 : p.x, corner ? p.z + sa * 2.2 : side ? p.z : sa * 12, '#4a4541', p.n, 11) : pill(PARTS.plan[p.n], x, z, '#4a4541'); }
-  if (!small) { const [lx, lz] = info.layout.loom; for (const [t, x, z] of [['Live loom', lx + .3, lz + 1.95]]) pill(t, x, z, '#1c1715', fs * .92); for (const [t, x, z] of [['NID products', 0, 5.9], ['USPs', -5.9, 0], ['GI products', 0, -5.9], ['Agarwood and|bamboo', 5.9, 0]]) pill(t, x, z, '#7a2229'); }
+  if (!small) { const [lx, lz] = info.layout.loom; for (const [t, x, z] of [['Loom', lx + .3, lz + 1.95], ...info.layout.corners.map(c => [CARDS[c.k].t, c.x * .985, c.z * .985])]) pill(t, x, z, '#1c1715', fs * .92); for (const [t, x, z] of [['NID products', 0, 5.9], ['USPs', -5.9, 0], ['GI products', 0, -5.9], ['Agarwood and|bamboo', 5.9, 0]]) pill(t, x, z, '#7a2229'); }
   pill('Main entrance', small ? 1.6 : 0, small ? 13.1 : 12.3, '#1c1715');
 }
 const inkMat = new T.MeshBasicMaterial({color: '#2b2422', toneMapped: false, depthTest: true});
@@ -209,18 +216,24 @@ function ink() { const h = U.uCut.value; for (const m of layer.Ink.children) m.g
 $('c-pos').oninput = e => { U.uCut.value = +e.target.value; $('c-val').textContent = (+e.target.value).toFixed(1); ink(); };
 
 // ---------- show, pictures, idea ----------
-const NAMES = {Paper: 'Paper ceiling', Roof: 'Bamboo roof', People: 'People', Route: 'Dignitary route', Hall: 'Exhibition hall'};
-$('show').insertAdjacentHTML('beforeend', Object.entries(NAMES).map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked>${n}</label>`).join('') + '<label><input type="checkbox" data-k="lite">Lighter graphics</label>' + (touch ? '' : '<p>Press H to hide all controls, for a clean picture</p>'));
-$('show').onchange = e => { const k = e.target.dataset.k; if (k === 'lite') { opt.lite = e.target.checked; size(); } else on[k] = +e.target.checked; show(); };
+const NAMES = {Roof: 'Bamboo roof', People: 'People', Route: 'Dignitary route', Hall: 'Exhibition hall'}, ceil = {A: null}; let ceilNow = 'A';
+$('show').insertAdjacentHTML('beforeend', '<h3>Ceiling</h3>' + CEILINGS.map(([k, n]) => `<label><input type="radio" name="ceil" value="${k}"${k === 'A' ? ' checked' : ''}>${n}</label>`).join('') + '<h3>Layers</h3>' + Object.entries(NAMES).map(([k, n]) => `<label><input type="checkbox" data-k="${k}" checked>${n}</label>`).join('') + '<label><input type="checkbox" data-k="lite">Lighter graphics</label>' + (touch ? '' : '<p>Press H to hide all controls, for a clean picture</p>'));
+async function setCeil(k) {                    // the other ceilings are fetched only when someone picks one
+  ceilNow = k; on.Ceil = k !== '-' ? 1 : 0; if (k !== '-' && !ceil[k]) { ceil[k] = new T.Group(); ceil[k].visible = false; tip('Fetching this ceiling', 8); try { unpack(await pack('c' + k), tex, ceil[k]); layer.Ceil.add(ceil[k]); } catch { ceil[k] = null; tip('This ceiling did not load. Pick it again.', 5); return; } tip(''); }
+  if (k !== ceilNow) return; for (const q in ceil) if (ceil[q]) ceil[q].visible = q === k; show(); }
+$('show').onchange = e => { if (e.target.name === 'ceil') return setCeil(e.target.value); const k = e.target.dataset.k; if (k === 'lite') { opt.lite = e.target.checked; size(); } else on[k] = +e.target.checked; show(); };
 let pi = 0; const pics = $('pics'), pic = d => { pi = (pi + d + PICS.length) % PICS.length; pics.querySelector('img').src = `./pics/${PICS[pi][0]}.webp`; pics.querySelector('img').alt = PICS[pi][1]; pics.querySelector('p').textContent = `${PICS[pi][1]} (${pi + 1} of ${PICS.length})`; new Image().src = `./pics/${PICS[(pi + 1) % PICS.length][0]}.webp`; };
 function openPics() { pics.hidden = false; pic(0); $('p-x').focus(); } function closePics() { pics.hidden = true; dirty = true; } $('p-x').onclick = closePics; pics.onclick = e => { if (e.target.dataset.d) pic(+e.target.dataset.d); };
 $('idea').lastElementChild.innerHTML = IDEA; function closeIdea() { $('idea').hidden = true; dirty = true; } $('b-idea').onclick = () => { $('idea').hidden = false; $('idea').scrollTop = 0; $('idea').querySelector('.x').focus(); }; $('idea').querySelector('.x').onclick = closeIdea;
 
 // ---------- sharper wall panels near you, films on the screens ----------
+const sharpTex = new Map();
 function sharpen() {
-  if (mode === 'plan' || mode === 'orbit') return; const p = cam.position, K = opt.light || opt.lite ? 3 : 7, d = V(), want = new Set(panels.map(q => ({q, d: d.subVectors(p, q.mid).length(), f: d.dot(q.nor)})).filter(o => o.f > 0 && o.d < 11).sort((a, b) => a.d - b.d).slice(0, K).map(o => o.q));
-  for (const q of panels) { if (want.has(q)) { if (!q.hi && !q.busy) { q.busy = true; image(`./p/${q.name}.webp`).then(i => { q.hi = texture(i); gl.initTexture(q.hi); q.mat.uniforms.uMap.value = q.hi; q.mat.uniforms.uRect.value = new T.Vector4(0, 0, 1, 1); dirty = true; }).catch(() => {}).finally(() => q.busy = false); } }
-    else if (q.hi && d.subVectors(p, q.mid).length() > 12.5) { q.mat.uniforms.uMap.value = tex.panels; q.mat.uniforms.uRect.value = q.lo; q.hi.dispose(); q.hi = null; } } }
+  if (mode === 'plan' || mode === 'orbit' || !ready2) return; const p = cam.position, K = opt.light || opt.lite ? 4 : 8, d = V(), want = new Set();
+  for (const o of panels.map(q => ({q, d: d.subVectors(p, q.mid).length(), f: d.dot(q.nor), a: q.far})).filter(o => o.f > 0 && o.d < o.a).sort((a, b) => a.d - b.d)) { if (want.size >= K) break; want.add(o.q.name); }
+  let busy = 0; for (const t of sharpTex.values()) if (!t.tex) busy++;
+  for (const n of want) if (!sharpTex.has(n) && busy < 2) { busy++; const e = {tex: null}; sharpTex.set(n, e); image(`./${opt.light ? 'q' : 'p'}/${n}.webp`).then(i => { e.tex = texture(i); gl.initTexture(e.tex); for (const q of panels) if (q.name === n) { q.mat.uniforms.uMap.value = e.tex; q.mat.uniforms.uRect.value = new T.Vector4(0, 0, 1, 1); } dirty = true; }).catch(() => sharpTex.delete(n)); }
+  for (const [n, e] of sharpTex) if (e.tex && !want.has(n) && (sharpTex.size > K + 4 || !panels.some(q => q.name === n && d.subVectors(p, q.mid).length() < q.far + 3))) { for (const q of panels) if (q.name === n) { q.mat.uniforms.uMap.value = tex.panels; q.mat.uniforms.uRect.value = q.lo; } e.tex.dispose(); sharpTex.delete(n); dirty = true; } }
 let filmsAsked = false; const FILMS = {1: 'abcd', 2: 'abc', 3: 'abc', 4: 'abc'};
 function films(now) { const near = Math.hypot(cam.position.x, cam.position.z) < 8.5 && mode !== 'plan' && mode !== 'orbit'; if (!near) return false; if (!filmsAsked) { filmsAsked = true; for (const s of screens) for (const [i, x] of [...FILMS[s.n]].entries()) if (i) image(`./s/${s.n}${x}.webp`).then(im => s.list[i] = texture(im)).catch(() => {}); }
   let live = false; for (const s of screens) { const all = s.list.filter(Boolean).length, u = s.m.material.uniforms; if (all < 2) continue; const c = (now / 6000 + s.n * .23), i = Math.floor(c) % all, f = smooth((c % 1 - .86) / .14); if (s.k !== i || f !== u.uF.value) { live = true; s.k = i; u.uA.value = s.list[i]; u.uB.value = s.list[(i + 1) % all]; u.uF.value = f; } } return live && !calm; }
@@ -234,27 +247,38 @@ addEventListener('resize', size); addEventListener('orientationchange', size);
 function frame(now) {
   if (now - prev < 15.4) return; const dt = Math.min((now - prev) / 1000, .12); const gap = now - prev; prev = now; if (mode === 'intro' || !$('pics').hidden || !$('idea').hidden) return;
   if (mode === 'walk' || mode === 'look') step(dt); else if (mode === 'tour') { if (tour.on) { tour.s = Math.min(tour.end, tour.s + dt); $('t-pos').value = tour.s / tour.end; tourAt(Math.min(tour.s, tour.end - .01)); if (tour.s >= tour.end) play(false); } } else if (mode === 'orbit') orbit.update(); else planCtl.update();
-  const C = mode === 'plan' ? planCam : cam; C.updateMatrixWorld(); if (now - checked > 260) { checked = now; locate(); sharpen(); }
+  const C = mode === 'plan' ? planCam : cam; C.updateMatrixWorld(); if (now - checked > 260) { checked = now; locate(); sharpen(); } cull(mode === 'plan' || mode === 'orbit');
   const high = mode === 'plan' || cam.position.y > 4.4; if (films(now)) dirty = true; const key = C.matrixWorld.equals(seen) ? 0 : 1; if (key) seen.copy(C.matrixWorld);
   if (npc && on.People && mode !== 'plan' && (key || dirty || now - npcT > 31)) { const live = npc.update(calm ? 0 : (now - npcT) / 1000, C, mode === 'orbit' ? null : cam.position); npcT = now; if (live && !calm) dirty = true; }      // people move at 30 pictures a second when you stand still
-  if (key || dirty) { layer.Paper.visible = !!on.Paper && !high; layer.Roof.visible = !!on.Roof && !high; layer.Hall.visible = !!on.Hall && !high; if (mode !== 'plan') U.uCut.value = high ? 4.45 : 99; gl.setClearColor(high ? '#d9d4cb' : '#3b3a38'); const near = mode === 'orbit' ? clamp(cam.position.length() * .04, .08, 1) : .08; if (Math.abs(near - cam.near) > .02) { cam.near = near; cam.updateProjectionMatrix(); }
+  if (key || dirty) { layer.Ceil.visible = !!on.Ceil && !high; layer.Roof.visible = !!on.Roof && !high; layer.Hall.visible = !!on.Hall && !high; if (mode !== 'plan') U.uCut.value = high ? 4.45 : 99; gl.setClearColor(high ? '#d9d4cb' : '#3b3a38'); const near = mode === 'orbit' ? clamp(cam.position.length() * .04, .08, 1) : .08; if (Math.abs(near - cam.near) > .02) { cam.near = near; cam.updateProjectionMatrix(); }
     if (key) { still = now; sharp = false; if (gap < 200) { ema += (gap - ema) * .08; if (ema > 24 && q > .55) { q *= .88; ema = 18; } else if (ema < 17.6 && q < 1) q = Math.min(1, q * 1.004); } setRes(cap(1.5) * q); } else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2) * Math.max(.7, q)); }
     gl.render(scene, C); dirty = false; if (mode === 'plan') marks(); }
   else if (!sharp && now - still > 220) { sharp = true; setRes(cap(2)); gl.render(scene, C); }      // crisp picture as soon as you stand still
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); tip('The graphics stopped. Reload the page to continue.', 60); });
 
-// ---------- open ----------
-const tex = {};
+// ---------- open: first only what the first picture needs, then the rest while the visitor reads the welcome ----------
+const LATE = ['labels', 'labels2', 'fascia', 'minis', 'patt'], tex = {}; let ready2 = false;
+const bytes = async f => { const s = atob((await import(`./${f}.js`)).default), n = s.length, a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = s.charCodeAt(i); return new Response(new Blob([a]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
+const pack = f => bytes(f).catch(() => new Promise(r => setTimeout(r, 900)).then(() => bytes(f)));
+const rest = f => new Promise(ok => (window.requestIdleCallback || (g => setTimeout(g, 60)))(() => ok(), {timeout: 400})).then(f);
 try {
-  const m = opt.light ? '_m' : '', files = {floor: `floor${m}`, ply: 'ply', step: 'step', labels: 'labels', labels2: 'labels2', fascia: 'fascia', panels: `panels${m}`, people: `people${m}`, hair: `hair${m}`, layers: 'layers', light: `light${m}`, env: `env${m}`}; total = Object.keys(files).length + PARTS.parts + 6;
-  const parts = Promise.all([...Array(PARTS.parts)].map((_, i) => import(`./m${i}.js`).then(x => { tick(); return Uint8Array.from(atob(x.default), c => c.charCodeAt(0)); })));
-  const got = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await image(`./${f}.webp`).catch(() => image(`./${f}.webp?again`)).catch(e => { if (['light', 'layers', 'panels'].includes(k)) throw e; const c = document.createElement('canvas'); c.width = c.height = 4; return c; })]))); const rep = {floor: 1, ply: 1, step: 1};
+  const m = opt.light ? '_m' : '', files = {floor: `floor${m}`, ply: 'ply', step: 'step', gravel: 'gravel', panels: 'panels', layers: `layers${m}`, light: `light${m}`, env: `env${m}`, ...Object.fromEntries(LATE.map(k => [k, k + '_s']))}; total = Object.keys(files).length + 7;
+  const model = pack('m0').then(b => { ticks += 2; tick(); return b; });
+  const got = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([k, f]) => [k, await image(`./${f}.webp`).catch(() => image(`./${f}.webp?again`)).catch(e => { if (['light', 'layers', 'panels'].includes(k)) throw e; const c = document.createElement('canvas'); c.width = c.height = 4; return c; })]))); const rep = {floor: 1, ply: 1, step: 1, gravel: 1};
   for (const k in got) if (!['layers', 'light', 'env'].includes(k)) tex[k] = texture(got[k], {repeat: !!rep[k]}); tex.map = PARTS.panels; U.uArr.value = stack(got.layers); U.uLM.value = texture(got.light, {data: true, mips: false}); U.uEnv.value = texture(got.env, {data: true, repeat: true});
-  const buf = await new Response(new Blob(await parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); unpack(buf, tex); tick();
-  try { const raw = Uint8Array.from(atob((await import('./npc.js')).default), c => c.charCodeAt(0)); npc = new People(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), {make, U, tex}); npc.poly = info.layout.poly; layer.People.add(npc.group); } catch (e) { console.warn('people', e); }
-  for (const s of screens) { s.n = +s.n; s.list[0] = texture(await image(`./s/${s.n}a.webp`)); s.m.material.uniforms.uA.value = s.m.material.uniforms.uB.value = s.list[0]; }
-  await document.fonts?.load('500 20px Cinzel').catch(() => {}); places(); planTour(); size(); place(...START); setMode('intro'); for (const n in on) layer[n].visible = true; for (const o of [U.uLM, U.uArr, U.uEnv]) gl.initTexture(o.value); setRes(cap(1.5)); cam.rotation.set(pitch, yaw, 0, 'YXZ'); gl.render(scene, cam); tick();
-  gl.setAnimationLoop(frame); $('load').hidden = true; document.querySelector('#intro .go').hidden = false; document.body.dataset.ready = '1';
-  if (new URLSearchParams(location.search).has('test')) window.PAV = {npc, cam, gl, scene, layer, info, POI, tour, tourAt, place, settle, setMode, panels, U, opt, on, get mode() { return mode; }, get free() { return free; }, get here() { return here; }, set dirty(v) { dirty = v; }, get q() { return q; }, start};
+  ceil.A = new T.Group(); unpack(await model, tex); ceil.A.add(...layer.Ceil.children.slice()); layer.Ceil.add(ceil.A); tick();
+  await document.fonts?.load('500 20px Cinzel').catch(() => {}); places(); planTour(); size(); place(...START); setMode('intro'); for (const n in on) layer[n].visible = true; for (const o of [U.uLM, U.uArr, U.uEnv]) gl.initTexture(o.value); setRes(cap(1.5)); cam.rotation.set(pitch, yaw, 0, 'YXZ'); cam.updateMatrixWorld(); cull(); gl.render(scene, cam); tick();
+  gl.setAnimationLoop(frame); $('load').hidden = true; document.querySelector('#intro .go').hidden = false; document.body.dataset.ready = '1'; performance.mark('first');
+  if (new URLSearchParams(location.search).has('test')) window.PAV = {get npc() { return npc; }, cam, gl, scene, layer, get info() { return info; }, POI, tour, tourAt, place, settle, setMode, panels, parts, sharpTex, setCeil, U, opt, on, get mode() { return mode; }, get free() { return free; }, get here() { return here; }, set dirty(v) { dirty = v; }, get q() { return q; }, get done() { return done; }, start};
+  // everything else, one after the other, so the page stays quick while it arrives
+  let done = false; const again = () => { dirty = true; if (mode === 'intro') { cull(); gl.render(scene, cam); } };
+  (async () => {
+    for (const x of await Promise.all([...Array(PARTS.parts - 1)].map((_, i) => pack(`m${i + 1}`)))) await rest(() => { unpack(x, tex); again(); });
+    ready2 = true; await rest(sharpen); again();
+    for (const s of screens) { s.n = +s.n; image(`./s/${s.n}a.webp`).then(i => { s.list[0] = texture(i); s.m.material.uniforms.uA.value = s.m.material.uniforms.uB.value = s.list[0]; dirty = true; }).catch(() => {}); }
+    for (const k of LATE) await image(`./${k}${m}.webp`).then(i => rest(() => { const old = tex[k], t = tex[k] = texture(i); gl.initTexture(t); for (const q of late[k] || []) q.uniforms.uMap.value = t; old.dispose(); again(); })).catch(() => {});
+    try { const [raw, a, b] = await Promise.all([pack('npc'), image(`./people${m}.webp`), image(`./hair${m}.webp`)]); tex.people = texture(a); tex.hair = texture(b); await rest(() => { npc = new People(raw, {make, U, tex}); npc.poly = info.layout.poly; layer.People.add(npc.group); dirty = true; }); } catch (e) { console.warn('people', e); }
+    done = true; performance.mark('all');
+  })().catch(e => { console.error(e); tip('Part of the pavilion did not load. Reload the page to try again.', 12); });
 } catch (e) { $('load').textContent = 'The 3D view did not open. Reload the page, or try Chrome, Edge or Safari 16.4 and newer.'; console.error(e); }
